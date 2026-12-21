@@ -9,9 +9,11 @@ use anyhow::Error;
 use iced::{
     Element, Fill, Font, Size, Task,
     widget::{button, column, container, text, text_editor},
+    window,
 };
 use rust_i18n::t;
 
+const APP_ID: &str = "zenzai-error";
 const WINDOW_SIZE: Size = Size::new(480.0, 280.0);
 const SPACING: u32 = 12;
 const TITLE_SIZE: u32 = 20;
@@ -50,6 +52,7 @@ pub fn show_error(title: &str, error: &Error) {
         .title(|state: &ErrorDialog| state.title.clone())
         .theme(move |_: &ErrorDialog| theme.clone())
         .settings(iced::Settings {
+            id: Some(APP_ID.to_string()),
             default_font: font.unwrap_or(defaults.default_font),
             default_text_size: config
                 .theme
@@ -57,7 +60,14 @@ pub fn show_error(title: &str, error: &Error) {
                 .map_or(defaults.default_text_size, Into::into),
             ..defaults
         })
-        .window_size(WINDOW_SIZE)
+        .window(window::Settings {
+            size: WINDOW_SIZE,
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: APP_ID.to_string(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
         .run()
     }));
 
