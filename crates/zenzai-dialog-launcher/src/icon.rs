@@ -14,7 +14,9 @@ use iced::{
 };
 use image::{ImageFormat, ImageReader, Limits, RgbaImage};
 use usvg::{
-    ImageHrefResolver, ImageKind, Options, Tree, WriteOptions,
+    FontResolver, FontdbResolver, ImageHrefResolver, ImageKind, Options, Resolvers, Tree,
+    WriteOptions,
+    fontdb::Database,
     roxmltree::{Document, ParsingOptions},
 };
 
@@ -45,19 +47,19 @@ fn decode_raster(bytes: &[u8], format: ImageFormat) -> Result<RgbaImage> {
         .into_rgba8())
 }
 
-fn svg_options() -> Options<'static> {
-    let mut options = Options {
-        font_family: FALLBACK_FONT.into(),
-        ..Options::default()
-    };
-    options
-        .fontdb_mut()
-        .load_font_data(FIRA_SANS_REGULAR.to_vec());
-    options.fontdb_mut().set_serif_family(FALLBACK_FONT);
-    options
+fn font_resolver(system_fonts: bool) -> FontdbResolver {
+    FontdbResolver::new(move || {
+        let mut db = Database::new();
+        db.load_font_data(FIRA_SANS_REGULAR.to_vec());
+        db.set_serif_family(FALLBACK_FONT);
+        if system_fonts {
+            db.load_system_fonts();
+        }
+        db
+    })
 }
 
-fn sanitize_svg(source: &str, mut options: Options<'_>) -> Result<String> {
+fn sanitize_svg(source: &str, fonts: &dyn FontResolver) -> Result<String> {
     let document = Document::parse_with_options(
         source,
         ParsingOptions {
@@ -84,27 +86,34 @@ fn sanitize_svg(source: &str, mut options: Options<'_>) -> Result<String> {
     let rejected = Arc::new(AtomicBool::new(false));
     let data_rejected = Arc::clone(&rejected);
     let external_rejected = Arc::clone(&rejected);
-    options.image_href_resolver = ImageHrefResolver {
-        resolve_data: Box::new(move |_, data, _| match image::guess_format(&data) {
-            Ok(format @ (ImageFormat::Png | ImageFormat::Jpeg))
-                if decode_raster(&data, format).is_ok() =>
-            {
-                Some(match format {
-                    ImageFormat::Png => ImageKind::PNG(data),
-                    _ => ImageKind::JPEG(data),
-                })
-            }
-            _ => {
-                data_rejected.store(true, Ordering::Relaxed);
+    let resolvers = Resolvers {
+        image_href: ImageHrefResolver {
+            resolve_data: Box::new(move |_, data, _, _| match image::guess_format(&data) {
+                Ok(format @ (ImageFormat::Png | ImageFormat::Jpeg))
+                    if decode_raster(&data, format).is_ok() =>
+                {
+                    Some(match format {
+                        ImageFormat::Png => ImageKind::PNG(data),
+                        _ => ImageKind::JPEG(data),
+                    })
+                }
+                _ => {
+                    data_rejected.store(true, Ordering::Relaxed);
+                    None
+                }
+            }),
+            resolve_string: Box::new(move |_, _, _| {
+                external_rejected.store(true, Ordering::Relaxed);
                 None
-            }
-        }),
-        resolve_string: Box::new(move |_, _| {
-            external_rejected.store(true, Ordering::Relaxed);
-            None
-        }),
+            }),
+        },
+        font: fonts,
     };
-    let tree = Tree::from_xmltree(&document, &options).context("invalid SVG icon")?;
+    let options = Options {
+        font_family: FALLBACK_FONT.into(),
+        ..Options::default()
+    };
+    let tree = Tree::from_xmltree(&document, &options, &resolvers).context("invalid SVG icon")?;
     ensure!(
         !rejected.load(Ordering::Relaxed),
         "SVG contains an external, unsupported, or oversized image"
@@ -127,9 +136,7 @@ pub fn decode(bytes: &[u8]) -> Result<Option<Icon>> {
     }
 
     let source = std::str::from_utf8(bytes).context("icon must be PNG, JPEG, or SVG")?;
-    let mut options = svg_options();
-    options.fontdb_mut().load_system_fonts();
-    let sanitized = sanitize_svg(source, options)?;
+    let sanitized = sanitize_svg(source, &font_resolver(true))?;
     Ok(Some(Icon::Vector(svg::Handle::from_memory(
         sanitized.into_bytes(),
     ))))
@@ -148,8 +155,9 @@ mod tests {
             let source = format!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">{background}<text x="8" y="40" font-family="UnavailableTestFont">A</text></svg>"#
             );
-            let sanitized = sanitize_svg(&source, svg_options()).unwrap();
-            let tree = Tree::from_str(&sanitized, &Options::default()).unwrap();
+            let sanitized = sanitize_svg(&source, &font_resolver(false)).unwrap();
+            let tree =
+                Tree::from_str(&sanitized, &Options::default(), &Resolvers::default()).unwrap();
             assert!(!tree.root().children().is_empty());
             assert!(sanitized.matches("<path").count() > usize::from(!background.is_empty()));
         }
@@ -178,7 +186,7 @@ mod tests {
                         "jpeg"
                     }
                 );
-                let result = sanitize_svg(&source, svg_options());
+                let result = sanitize_svg(&source, &font_resolver(false));
                 if width == 1 {
                     assert!(result.unwrap().contains("<image"));
                 } else {
@@ -200,7 +208,7 @@ mod tests {
             let source = format!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64"><image width="64" height="64" xlink:href="{href}"/></svg>"#
             );
-            assert!(sanitize_svg(&source, svg_options()).is_err());
+            assert!(sanitize_svg(&source, &font_resolver(false)).is_err());
         }
     }
 }

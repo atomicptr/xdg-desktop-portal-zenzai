@@ -12,8 +12,8 @@ readme = "../../README.md"
 anyhow.workspace = true
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 nix = { version = "0.32", default-features = false, features = ["user"] }
-notify = "9.0.0"
-rand = "0.10.4"
+notify = "9.0.1"
+rand = "0.10.5"
 rust-i18n.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -23,7 +23,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 url = "2.5.9"
 which.workspace = true
-zbus = { version = "6.5.0", default-features = false, features = ["tokio", "proxy", "service", "tracing"] }
+zbus = { version = "6.8.0", default-features = false, features = ["tokio", "proxy", "service", "tracing"] }
 zenzai-core = { workspace = true, features = ["i18n"] }
 
 [dev-dependencies]
