@@ -23,7 +23,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 url = "2.5.9"
 which.workspace = true
-zbus = { version = "6.8.0", default-features = false, features = ["tokio", "proxy", "service", "tracing"] }
+zbus = { version = "6.11.1", default-features = false, features = ["tokio", "proxy", "service", "tracing"] }
 zenzai-core = { workspace = true, features = ["i18n"] }
 
 [dev-dependencies]
