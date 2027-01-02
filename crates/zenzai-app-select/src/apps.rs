@@ -24,7 +24,7 @@ const ICON_SIZE: u16 = 24;
 pub struct App {
     pub id: Option<String>,
     pub label: String,
-    pub icon: Option<PathBuf>,
+    icon: Option<String>,
     pub menu_visible: bool,
     pub content_types: Vec<String>,
     command: Vec<String>,
@@ -37,6 +37,16 @@ impl App {
         self.id
             .as_deref()
             .is_some_and(|candidate| desktop_id(candidate) == desktop_id(id))
+    }
+
+    pub fn icon_path(&self, theme: Option<&str>) -> Option<PathBuf> {
+        let icon = self.icon.as_deref()?;
+        let path = PathBuf::from(icon);
+        if path.is_absolute() {
+            return path.is_file().then_some(path);
+        }
+
+        icons::lookup(icon, ICON_SIZE, theme)
     }
 
     pub fn launch(&self, terminal: &Terminal, request: &AppSelectRequest) -> Result<()> {
@@ -148,7 +158,7 @@ fn expand_arguments(arguments: &[String], file: &str) -> Vec<String> {
     expanded
 }
 
-pub fn discover(file: &str, icon_theme: Option<&str>) -> Vec<App> {
+pub fn discover(file: &str) -> Vec<App> {
     let locales = get_languages_from_env();
     let desktops = current_desktop().unwrap_or_default();
     let mut seen = HashSet::new();
@@ -169,7 +179,7 @@ pub fn discover(file: &str, icon_theme: Option<&str>) -> Vec<App> {
                 continue;
             };
 
-            if let Ok(app) = from_entry(&entry, id, file, &locales, &desktops, icon_theme) {
+            if let Ok(app) = from_entry(&entry, id, file, &locales, &desktops) {
                 apps.push(app);
             }
         }
@@ -185,7 +195,6 @@ fn from_entry(
     file: &str,
     locales: &[String],
     desktops: &[String],
-    icon_theme: Option<&str>,
 ) -> Result<App> {
     ensure!(
         entry.type_() == Some("Application") && !entry.hidden(),
@@ -207,21 +216,13 @@ fn from_entry(
 
     let command = desktop_command(entry, file, locales)?;
     which(command.first().context("empty Exec")?)?;
-    let icon = entry.icon().and_then(|icon| {
-        let path = PathBuf::from(icon);
-        if path.is_absolute() {
-            return path.is_file().then_some(path);
-        }
-
-        icons::lookup(icon, ICON_SIZE, icon_theme)
-    });
 
     Ok(App {
         id: Some(id),
         label: entry
             .name(locales)
             .map_or_else(|| entry.appid.clone(), Cow::into_owned),
-        icon,
+        icon: entry.icon().map(str::to_string),
         menu_visible,
         content_types: entry
             .mime_type()

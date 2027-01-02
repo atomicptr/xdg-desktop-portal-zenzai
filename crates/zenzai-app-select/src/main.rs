@@ -48,8 +48,6 @@ struct Cli {
 
 #[derive(Default, Deserialize)]
 struct Config {
-    #[serde(rename = "icon-theme")]
-    icon_theme: Option<String>,
     terminal: Option<TerminalName>,
     #[serde(default)]
     appchooser: AppChooserConfig,
@@ -128,7 +126,7 @@ fn run(cli: Cli) -> Result<bool> {
         return Ok(true);
     }
 
-    let mut apps = apps::discover(&request.uri, config.icon_theme.as_deref());
+    let mut apps = apps::discover(&request.uri);
 
     if !cli.force {
         if let Some(DefaultMapping::One(target)) = mapping {

@@ -1,4 +1,8 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use anyhow::Result;
 use iced::{
@@ -34,6 +38,8 @@ const ICON_SIZE: f32 = 28.0;
 type Outcome = Option<(usize, bool)>;
 
 struct State {
+    icon_theme: Option<String>,
+    icons: HashMap<usize, Option<PathBuf>>,
     fallback_icon: Option<Icon>,
     apps: Arc<[App]>,
     suggested: Vec<usize>,
@@ -93,6 +99,13 @@ impl State {
         };
 
         self.visible = self.scope().iter().copied().filter(matches).collect();
+
+        // Theme lookups are slow, so only resolve icons once their row is shown.
+        for &index in &self.visible {
+            self.icons
+                .entry(index)
+                .or_insert_with(|| self.apps[index].icon_path(self.icon_theme.as_deref()));
+        }
 
         self.select(self.selected);
     }
@@ -178,6 +191,8 @@ pub fn run(
         let outcome = outcome.clone();
         move || {
             let mut state = State {
+                icon_theme: config.icon_theme.clone(),
+                icons: HashMap::new(),
                 fallback_icon: fallback_icon.clone(),
                 apps: apps.clone(),
                 suggested: suggested.clone(),
@@ -358,7 +373,7 @@ fn view(state: &State) -> Element<'_, Message> {
 
 fn app_row(state: &State, index: usize) -> Element<'_, Message> {
     let app = &state.apps[index];
-    let icon: Element<'_, Message> = match &app.icon {
+    let icon: Element<'_, Message> = match state.icons.get(&index).and_then(Option::as_ref) {
         Some(path)
             if path
                 .extension()
